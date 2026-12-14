@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turnier-Timer</title>
+<style>
+  :root { --bg:#111418; --panel:#1b2027; --line:#2b323c; --text:#e8ecf1; --muted:#8b95a3;
+          --spiel:#2e9e4f; --pause:#c98a12; --wait:#5a6472; --mittag:#3b6fd1; --ende:#b5389b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { display:grid; grid-template-columns: 1fr 380px; gap:14px; padding:14px; min-height:100vh; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
+  .main, .side { display:flex; flex-direction:column; gap:14px; min-width:0; }
+  h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); display:flex; gap:10px; align-items:baseline; }
+  h3 small { text-transform:none; letter-spacing:0; font-weight:400; }
+
+  /* Countdown */
+  .hero { min-height:44vh; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center;
+          border-top:10px solid var(--wait); transition:border-color .4s; position:relative; }
+  .label { font-size:clamp(28px,4vw,56px); font-weight:700; }
+  .sub { color:var(--muted); font-size:clamp(16px,1.6vw,22px); margin-top:4px; }
+  .count { font-size:clamp(90px,16vw,250px); font-weight:800; font-variant-numeric:tabular-nums; line-height:1; margin:8px 0; }
+  .paused .count { animation: blink 1s steps(2) infinite; color:#f0b429; }
+  @keyframes blink { 50% { opacity:.35 } }
+  .bar { width:80%; height:14px; background:var(--line); border-radius:8px; overflow:hidden; }
+  .bar > div { height:100%; width:0; background:var(--wait); transition:width .25s linear, background .4s; }
+  .clock { position:absolute; top:12px; right:16px; color:var(--muted); font-variant-numeric:tabular-nums; font-size:20px; }
+  .badge { position:absolute; top:12px; left:16px; font-size:14px; color:#111; background:#f0b429; padding:3px 8px; border-radius:6px; display:none; font-weight:700; }
+  .upcoming { color:var(--muted); margin-top:14px; font-size:18px; min-height:24px; }
+  .playing { position:absolute; bottom:10px; left:0; right:0; color:#7fd1ff; font-size:18px; min-height:22px; }
+
+  button { background:#2a313b; color:var(--text); border:1px solid #3a4350; border-radius:10px; padding:10px 14px;
+           font-size:15px; cursor:pointer; font-weight:600; }
+  button:hover { background:#343d49; }
+  button.big { font-size:18px; padding:14px 20px; }
+  button.go { background:#23733b; border-color:var(--spiel); }
+  button.warn { background:#7a2a2a; border-color:#a33; }
+  button.small { padding:4px 9px; font-size:13px; border-radius:7px; }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; }
+  .keys { font-size:12px; color:var(--muted); margin-top:8px; }
+
+  /* Ablauf-Einstellungen */
+  .setup { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-end; }
+  .field { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  .field input { width:110px; font-size:22px; font-weight:700; padding:8px 10px; text-align:center; }
+  .field input[type=time] { width:140px; }
+  input, select { background:#2a313b; color:var(--text); border:1px solid #3a4350; border-radius:8px; padding:6px; font-size:14px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:10px; }
+
+  /* Slots */
+  .slots { display:grid; grid-template-columns: repeat(auto-fill, minmax(230px,1fr)); gap:10px; }
+  .slot { border:2px dashed #3a4350; border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:6px;
+          transition: background .15s, border-color .15s; cursor:pointer; }
+  .slot.Spiel { border-left:6px solid var(--spiel); }
+  .slot.Pause { border-left:6px solid var(--pause); }
+  .slot.Mittag { border-left:6px solid var(--mittag); }
+  .slot.Ende { border-left:6px solid var(--ende); }
+  .slot { cursor:default; }
+  .slot .nm { font-weight:700; font-size:15px; background:transparent; border:1px solid transparent; padding:3px 4px; width:100%; }
+  .slot .nm:hover, .slot .nm:focus { border-color:#3a4350; background:#2a313b; }
+  .slot .w select, .slot .w input { font-size:13px; padding:3px; }
+  .slot .w input[type=number] { width:58px; }
+  .phase { margin-bottom:14px; }
+  .phase.off { opacity:.45; }
+  .phh { display:flex; align-items:center; gap:8px; font-weight:700; margin-bottom:6px; }
+  .phh .dot { width:10px; height:10px; border-radius:50%; }
+  .phh small { font-weight:400; color:var(--muted); }
+  .slot .n { font-weight:700; }
+  .slot .f { font-size:13px; color:#9fd3ff; word-break:break-all; min-height:18px; }
+  .slot .f.empty { color:var(--muted); font-style:italic; }
+  .slot .b { display:flex; gap:6px; }
+  .over { background:#22384a !important; border-color:#7fd1ff !important; }
+
+  /* Soundboard */
+  .sb { display:grid; grid-template-columns: repeat(auto-fill, minmax(160px,1fr)); gap:8px; min-height:60px;
+        border:2px dashed transparent; border-radius:12px; padding:4px; }
+  .sbi { position:relative; }
+  .sbi button.p { width:100%; font-size:14px; padding:10px 26px 10px 10px; text-align:left; font-weight:500;
+                  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:grab; }
+  .sbi .x { position:absolute; right:4px; top:50%; transform:translateY(-50%); background:none; border:none; color:var(--muted);
+            padding:2px 6px; font-size:15px; display:none; }
+  .sbi:hover .x { display:block; } .sbi .x:hover { color:#ff7a7a; }
+  .drophint { font-size:13px; color:var(--muted); }
+
+  /* Lautstärke */
+  .vol { display:grid; grid-template-columns: 1fr 52px; gap:4px 10px; align-items:center; font-size:14px; }
+  .vol label { grid-column:1 / 3; color:var(--muted); font-size:13px; margin-top:6px; }
+  .vol input[type=range] { width:100%; accent-color:#7fd1ff; height:28px; }
+  .vol output { text-align:right; font-variant-numeric:tabular-nums; font-weight:700; }
+
+  .plan { max-height:46vh; overflow:auto; }
+  .row { display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:8px; cursor:pointer; font-variant-numeric:tabular-nums; }
+  .row:hover { background:#252b34; }
+  .row .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+  .row .t { color:var(--muted); width:96px; flex:none; }
+  .row.done { opacity:.35; }
+  .row.run { background:#26303b; outline:1px solid #3d4a59; font-weight:700; }
+  .log { font-family: ui-monospace, monospace; font-size:12px; color:var(--muted); white-space:pre-wrap; max-height:160px; overflow:auto; }
+  .ok { color:#4cd07d } .bad { color:#ff7a7a }
+  .slot .w { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); }
+  .slot .w input { width:62px; font-size:16px; font-weight:700; text-align:center; padding:3px; }
+  .banner { display:none; position:sticky; top:0; z-index:8; background:#a33; color:#fff; padding:14px 18px; font-size:18px; font-weight:700; text-align:center; }
+  .planend { margin-top:8px; padding:8px; border-top:1px solid var(--line); font-weight:700; }
+  .actrow { display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap; }
+  #btnActivate:disabled, #btnDiscard:disabled { opacity:.35; cursor:default; }
+  .active { margin-top:10px; font-size:15px; }
+  .active b { color:#4cd07d; }
+  .dirty .field input { border-color:#f0b429; }
+  .preview { outline:2px dashed #f0b429; outline-offset:4px; border-radius:10px; }
+  .pvbadge { background:#f0b429; color:#111; font-weight:700; padding:2px 8px; border-radius:6px; font-size:12px; display:none; }
+  .part { display:flex; gap:10px; align-items:flex-start; background:#222831; border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px; }
+  .part .ic { font-size:20px; width:26px; text-align:center; padding-top:4px; }
+  .part .body { flex:1; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .part textarea { width:100%; min-height:46px; background:#2a313b; color:var(--text); border:1px solid #3a4350; border-radius:8px; padding:8px; font:inherit; font-size:16px; resize:vertical; }
+  .part .mv { display:flex; flex-direction:column; gap:4px; }
+  .part label { font-size:13px; color:var(--muted); display:flex; gap:6px; align-items:center; }
+  .addrow, .saverow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .busy { opacity:.5; pointer-events:none; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#7a2a2a; color:#fff; padding:10px 16px;
+           border-radius:10px; display:none; z-index:9; }
+</style>
+</head>
+<body>
+<div class="banner" id="banner"></div>
+<div class="wrap">
+  <div class="main">
+    <div class="panel hero" id="hero">
+      <div class="badge" id="badge">ANGEHALTEN</div>
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="label" id="label">Bereit</div>
+      <div class="sub" id="sub">Noch nicht gestartet</div>
+      <div class="count" id="count">--:--</div>
+      <div class="bar"><div id="bar"></div></div>
+      <div class="upcoming" id="upcoming"></div>
+      <div class="playing" id="playing"></div>
+    </div>
+
+    <div class="panel">
+      <div class="controls">
+        <button class="big go" onclick="startNow()">▶ Jetzt starten</button>
+        <button class="big" id="btnPause" onclick="togglePause()">⏸ Pause</button>
+        <button class="big" onclick="cmd('add',-60)" title="Aktuellen Block um 1 Minute kürzen">−1 min</button>
+        <button class="big" onclick="cmd('add',60)" title="Aktuellen Block um 1 Minute verlängern">+1 min</button>
+        <button class="big" onclick="setRemaining()" title="Countdown des laufenden Blocks auf einen bestimmten Wert stellen">⏱ Restzeit stellen</button>
+        <button class="big" onclick="nextBlock()">⏭ Nächster Block</button>
+        <button class="big warn" onclick="cmd('stop_audio')">🔇 Jingle stopp</button>
+      </div>
+      <div class="keys">Tasten: Leertaste = Pause/Weiter · N = nächster Block · S = Jingle stopp</div>
+    </div>
+
+    <div class="panel">
+      <h3>Ablauf <small id="endinfo"></small></h3>
+      <div id="setupBox">
+      <div class="setup">
+        <div class="field">Spiel (min)<input id="game_min" type="number" min="1" max="300" step="1"></div>
+        <div class="field">Pause (min)<input id="pause_min" type="number" min="1" max="300" step="1"></div>
+        <div class="field">Runden (0 = endlos)<input id="rounds" type="number" min="0" max="99" step="1"></div>
+        <div class="field">Mittagspause nach Spiel (0 = keine)<input id="lunch_after" type="number" min="0" max="99" step="1"></div>
+        <div class="field">Mittagspause (min)<input id="lunch_min" type="number" min="1" max="300" step="5"></div>
+        <div class="field">Erstes Spiel um (leer = manuell)<input id="start_time" type="time"></div>
+        <button class="small" onclick="$('start_time').value=''; draftChanged()">Uhrzeit leeren</button>
+      </div>
+      <div class="actrow">
+        <button class="big go" id="btnActivate" onclick="activate()">✔ Ablauf aktivieren</button>
+        <button id="btnDiscard" onclick="discard()">↺ Verwerfen</button>
+        <span id="draftinfo" class="hint" style="margin:0"></span>
+      </div>
+      <div class="active" id="activeinfo"></div>
+      <div class="hint">Werte eintragen, rechts im Zeitplan die Vorschau prüfen, dann „Ablauf aktivieren".
+        Läuft das Turnier schon, gelten neue Zeiten ab dem nächsten Block. Den laufenden Block änderst du mit ±1 min oder „Restzeit stellen".</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Ansagen im Ablauf <small>Name, Zeitpunkt und Phase sind änderbar. Datei: aus dem Dateimanager oder vom Soundboard auf die Kachel ziehen</small>
+        <button class="small" style="margin-left:auto" onclick="if(confirm('Alle Kacheln auf die Standard-Ansagen zurücksetzen? Eigene Kacheln werden entfernt (die Dateien bleiben im Ordner slots/).')) cmd('slots_reset')">Standard wiederherstellen</button></h3>
+      <div id="slots"></div>
+    </div>
+
+    <div class="panel" id="sbPanel">
+      <h3>Soundboard <small>Klick = abspielen · MP3s hierher ziehen = hinzufügen</small></h3>
+      <div class="sb" id="sb"></div>
+      <div style="margin-top:10px; display:flex; gap:10px; align-items:center">
+        <button onclick="$('fileBoard').click()">＋ Dateien hinzufügen…</button>
+        <span class="drophint">Gespeichert in <code>jingles/</code></span>
+      </div>
+    </div>
+
+    <div class="panel" id="builder">
+      <h3>Jingle-Baukasten <small>Sounds, gesprochene Texte und Stille hintereinander setzen. Soundboard-Knöpfe kannst du hierher ziehen</small></h3>
+      <div id="parts"></div>
+      <div class="addrow">
+        <button onclick="addPart('text')">＋ Text sprechen</button>
+        <button onclick="addPart('sound')">＋ Sound</button>
+        <button onclick="addPart('silence')">＋ Stille</button>
+        <button class="small" style="margin-left:auto" onclick="if(confirm('Baukasten leeren?')){parts=[];saveParts();renderParts()}">Leeren</button>
+      </div>
+      <div class="saverow">
+        <input id="jname" placeholder="Name, z. B. halbzeit_spass" style="flex:1; min-width:180px; font-size:16px; padding:9px">
+        <select id="jslot" title="Optional: den neuen Jingle gleich als Ansage im Ablauf einsetzen"><option value="">nur ins Soundboard</option></select>
+        <button onclick="composeJ(true)">▶ Vorhören</button>
+        <button class="go" onclick="composeJ(false)">💾 Ins Soundboard speichern</button>
+      </div>
+      <div class="hint" id="jstatus"></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <h3>Lautstärke</h3>
+      <div class="vol">
+        <label>🔊 Jingles (Ansagen &amp; Soundboard). Wirkt auch auf einen Jingle, der gerade läuft</label>
+        <input type="range" id="jingle_volume" min="0" max="300" step="5"><output id="o_jingle">%</output>
+        <label>🎵 Musik (Spotify), normal</label>
+        <input type="range" id="music" min="0" max="100" step="1"><output id="o_music">%</output>
+        <label>🎵 Musik, während ein Jingle läuft</label>
+        <input type="range" id="duck_percent" min="0" max="100" step="1"><output id="o_duck">%</output>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; margin-top:12px; flex-wrap:wrap; font-size:14px">
+        <select id="duck_mode" onchange="setS({duck_mode:this.value})">
+          <option value="duck">Musik leiser drehen</option>
+          <option value="pause">Musik pausieren</option>
+          <option value="none">Musik nicht anfassen</option>
+        </select>
+        <button class="small" onclick="cmd('play','gong.wav')">▶ Probe</button>
+        <span id="spot"></span>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Zeitplan <span class="pvbadge" id="pvbadge">VORSCHAU, NOCH NICHT AKTIV</span> <small id="planhint">Klick = dorthin springen</small></h3>
+      <div class="plan" id="plan"></div>
+      <div class="planend" id="planend"></div>
+    </div>
+    <div class="panel">
+      <h3>Protokoll</h3>
+      <div class="log" id="log"></div>
+      <div style="margin-top:10px; display:flex; gap:8px">
+        <button class="small" onclick="if(confirm('Turnier zurücksetzen (zurück zu Spiel 1)?')) cmd('reset')">Reset</button>
+        <button class="small warn" onclick="quit()">⏻ Timer beenden</button>
+      </div>
+    </div>
+  </div>
+</div>
+<input type="file" id="fileBoard" accept="audio/*" multiple hidden>
+<input type="file" id="fileSlot" accept="audio/*" hidden>
+<div class="toast" id="toast"></div>
+
+<script>
+window.addEventListener('error', e => navigator.sendBeacon('/api/jslog', `${e.message} (Zeile ${e.lineno})`));
+window.addEventListener('unhandledrejection', e => navigator.sendBeacon('/api/jslog', 'Promise: ' + (e.reason && e.reason.message || e.reason)));
+let S = null, sbKey = '', slotKey = '', planKey = '';
+const $ = id => document.getElementById(id);
+const fmt = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ':' + String(m).padStart(2,'0') : m) + ':' + String(x).padStart(2,'0'); };
+const pretty = f => f.replace(/\.(wav|mp3|ogg|oga|flac|opus)$/i,'').replace(/_/g,' ');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtMin = m => String(+m).replace('.', ',');
+const COLORS = {Spiel:'var(--spiel)', Pause:'var(--pause)', Mittag:'var(--mittag)', Ende:'var(--ende)', Warten:'var(--wait)'};
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 4000); }
+async function cmd(c, arg) {
+  const r = await fetch('/api/cmd', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({cmd:c, arg})});
+  if (!r.ok) toast((await r.json()).error);
+  poll();
+}
+const setS = o => cmd('settings', o);
+
+async function upload(files, slot) {
+  for (const f of files) {
+    const q = '?name=' + encodeURIComponent(f.name) + (slot ? '&slot=' + slot : '');
+    const r = await fetch('/api/upload' + q, {method:'POST', body:f});
+    if (!r.ok) toast((await r.json()).error);
+  }
+  poll();
+}
+
+function startNow() {
+  if (S && S.phase === 'run' && !confirm('Läuft schon. Aktuellen Block neu starten?')) return;
+  if (S && S.phase === 'wait' && !confirm('Startzeit ignorieren und sofort starten?')) return;
+  cmd('start_now');
+}
+function togglePause() { cmd(S && S.paused ? 'resume' : 'pause'); }
+function nextBlock() { if (confirm('Aktuellen Block beenden und den nächsten sofort starten?')) cmd('next'); }
+function setRemaining() {
+  if (!S || S.phase !== 'run') return toast('Es läuft gerade kein Block.');
+  const v = prompt('Wie viel Zeit soll im aktuellen Block noch übrig sein?\n(z. B. 12:30 oder 12 für 12 Minuten)',
+                   fmt(S.current.remaining));
+  if (v) cmd('set_remaining', v);
+}
+function jump(i, label) { if (confirm(`Zu „${label}" springen und sofort starten?`)) cmd('goto', i); }
+
+// ---------- Einstellungen ----------
+// ---------- Ablauf: Entwurf → Vorschau → aktivieren ----------
+const DKEYS = ['game_min','pause_min','rounds','start_time','lunch_after','lunch_min'];
+let dirty = false, preview = null, pvTimer = 0, quitting = false;
+const draft = () => Object.fromEntries(DKEYS.map(k => [k, $(k).value]));
+const norm = (k, v) => k === 'start_time' ? String(v || '') : String(+String(v).replace(',', '.'));
+function isDirty() { return S && DKEYS.some(k => norm(k, $(k).value) !== norm(k, S.settings[k])); }
+function draftChanged() {
+  dirty = isDirty();
+  clearTimeout(pvTimer);
+  if (!dirty) { preview = null; return render(S); }
+  pvTimer = setTimeout(async () => {
+    try { const r = await fetch('/api/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(draft())});
+          const j = await r.json(); if (!r.ok) throw new Error(j.error); preview = j; }
+    catch (e) { preview = null; toast(e.message); }
+    render(S);
+  }, 150);
+  render(S);
+}
+DKEYS.forEach(id => { $(id).addEventListener('input', draftChanged); $(id).addEventListener('change', draftChanged); });
+function discard() { dirty = false; preview = null; DKEYS.forEach(k => $(k).value = S.settings[k]); render(S); }
+async function activate() {
+  const d = draft();
+  if (S.phase === 'run' && !confirm('Das Turnier läuft schon. Die neuen Zeiten gelten ab dem nächsten Block. Aktivieren?')) return;
+  let startNow = false;
+  if (preview && preview.start_in_past)
+    startNow = confirm(`Die Uhrzeit ${d.start_time} ist schon vorbei.\n\nOK = jetzt sofort mit Spiel 1 starten\nAbbrechen = nur übernehmen, später mit „Jetzt starten" beginnen`);
+  dirty = false; preview = null;
+  await cmd('activate', d);
+  if (startNow) await cmd('start_now');
+}
+function quit() {
+  if (!confirm('Timer wirklich beenden? Ansagen laufen dann nicht mehr.')) return;
+  quitting = true; fetch('/api/quit', {method:'POST'});
+  banner('Timer beendet. Du kannst dieses Fenster schließen. (Neu starten mit start.sh. Der Stand bleibt erhalten.)');
+}
+// Tab/Fenster geschlossen → Timer beenden (Neuladen der Seite zählt nicht)
+window.addEventListener('pagehide', () => { if (!quitting) navigator.sendBeacon('/api/bye'); });
+window.addEventListener('beforeunload', e => {
+  if (S && (S.phase === 'run' || S.phase === 'wait') && !quitting) { e.preventDefault(); e.returnValue = ''; }
+});
+
+// Schieberegler: live senden (gedrosselt)
+function slider(id, out, send) {
+  let t = 0, last = null;
+  $(id).addEventListener('input', e => { $(out).textContent = e.target.value + '%'; last = e.target.value;
+    if (!t) t = setTimeout(() => { t = 0; send(last); }, 120); });
+  $(id).addEventListener('change', e => send(e.target.value));
+}
+slider('jingle_volume', 'o_jingle', v => setS({jingle_volume: +v}));
+slider('duck_percent', 'o_duck', v => setS({duck_percent: +v}));
+slider('music', 'o_music', v => cmd('music_volume', +v));
+
+// ---------- Drag & Drop ----------
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());   // Browser soll Dateien nicht öffnen
+function dropZone(el, onFiles, onJingle) {
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
+  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); el.classList.remove('over');
+    const j = e.dataTransfer.getData('text/x-jingle');
+    if (j && onJingle) onJingle(j); else if (e.dataTransfer.files.length) onFiles(e.dataTransfer.files); });
+}
+dropZone($('sbPanel'), files => upload(files));
+$('fileBoard').addEventListener('change', e => { upload(e.target.files); e.target.value = ''; });
+let slotTarget = null;
+$('fileSlot').addEventListener('change', e => { upload(e.target.files, slotTarget); e.target.value = ''; });
+
+const PHASE_NAMES = {Spiel:'Spiel', Pause:'Pause', Mittag:'Mittagspause', Ende:'Ende (nach dem letzten Spiel)'};
+function slotWhen(x) {
+  if (!x.min) return x.anchor === 'start' ? 'bei Beginn' : 'bei Ende';
+  return `${fmtMin(x.min)} min ${x.anchor === 'start' ? 'nach Beginn' : 'vor Ende'}`;
+}
+function renderSlots(slots) {
+  const key = JSON.stringify(slots) + (S && S.settings.lunch_after);
+  if (key === slotKey) return;
+  if ($('slots').contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;  // nicht beim Tippen
+  slotKey = key;
+  const lunchOn = S && +S.settings.lunch_after > 0, endOn = S && +S.settings.rounds > 0;
+  $('slots').innerHTML = ['Spiel', 'Pause', 'Mittag', 'Ende'].map(ph => {
+    const list = slots.filter(x => x.phase === ph);
+    const off = (ph === 'Mittag' && !lunchOn) || (ph === 'Ende' && !endOn);
+    return `<div class="phase ${off ? 'off' : ''}">
+      <div class="phh"><span class="dot" style="background:${COLORS[ph]}"></span>${PHASE_NAMES[ph]}
+        ${off ? `<small>(aus: unter „Ablauf" ${ph === 'Mittag' ? 'die Mittagspause einschalten' : 'eine Rundenzahl eintragen'})</small>` : ''}
+        <button class="small" style="margin-left:auto" onclick="cmd('slot_add', {phase:'${ph}', name:'Neue Ansage', anchor:'${ph === 'Ende' ? 'start' : 'end'}', min:${ph === 'Ende' ? 1 : 2}})">＋ Ansage</button></div>
+      <div class="slots">${list.map(x => `
+      <div class="slot ${ph}" data-slot="${x.id}">
+        <input class="nm" value="${esc(x.name)}" data-k="name" title="Name ändern">
+        <div class="w">
+          <input type="number" min="0" max="300" step="0.5" value="${x.min}" data-k="min"> min
+          ${ph === 'Ende' ? 'nach Turnierende' : `<select data-k="anchor"><option value="start" ${x.anchor === 'start' ? 'selected' : ''}>nach Beginn</option>
+                                  <option value="end" ${x.anchor === 'end' ? 'selected' : ''}>vor Ende</option></select>`}
+        </div>
+        <div class="w">Phase <select data-k="phase">${['Spiel','Pause','Mittag','Ende'].map(p => `<option value="${p}" ${p === ph ? 'selected' : ''}>${PHASE_NAMES[p]}</option>`).join('')}</select></div>
+        <div class="f ${x.file ? '' : 'empty'}">${x.file ? '♪ ' + esc(x.file) : 'noch keine Datei: hierher ziehen'}</div>
+        <div class="b">
+          ${x.file ? `<button class="small" data-act="play" title="Anhören">▶</button><button class="small" data-act="clear" title="Datei entfernen (Kachel bleibt)">✕</button>` : ''}
+          <button class="small" data-act="file" title="Datei auswählen">📁</button>
+          <button class="small" data-act="delete" title="Kachel löschen" style="margin-left:auto">🗑</button>
+        </div>
+      </div>`).join('') || '<div class="drophint">Keine Ansagen in dieser Phase.</div>'}</div></div>`;
+  }).join('');
+  document.querySelectorAll('.slot').forEach(el => {
+    const id = el.dataset.slot;
+    dropZone(el, files => upload([files[0]], id), j => cmd('slot_assign', {slot:id, jingle:j}));
+    el.querySelectorAll('[data-k]').forEach(inp => inp.addEventListener('change', () => {
+      cmd('slot_update', {id, [inp.dataset.k]: inp.value}); inp.blur(); }));
+    el.querySelector('.nm').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+    el.addEventListener('click', e => {
+      const act = e.target.dataset.act;
+      const name = el.querySelector('.nm').value;
+      if (act === 'play') cmd('play_slot', id);
+      else if (act === 'clear') { if (confirm(`Datei aus „${name}" entfernen? Die Kachel bleibt, es läuft dort aber nichts.`)) cmd('slot_clear', id); }
+      else if (act === 'file') { slotTarget = id; $('fileSlot').click(); }
+      else if (act === 'delete') { if (confirm(`Kachel „${name}" komplett löschen?`)) cmd('slot_delete', id); }
+    });
+  });
+}
+
+function renderBoard(list) {
+  const key = list.join('|'); if (key === sbKey) return; sbKey = key;
+  $('sb').innerHTML = list.length ? list.map(j => `<div class="sbi">
+      <button class="p" draggable="true" data-j="${esc(j)}" title="${esc(j)}. Klick = abspielen, auf eine Ansage-Kachel ziehen = dort verwenden">♪ ${esc(pretty(j))}</button>
+      <button class="x" data-del="${esc(j)}" title="Aus dem Soundboard löschen">✕</button></div>`).join('')
+    : '<span class="drophint">Noch keine Sounds. MP3s hierher ziehen.</span>';
+  document.querySelectorAll('.sbi .p').forEach(b => {
+    b.addEventListener('click', () => cmd('play', b.dataset.j));
+    b.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-jingle', b.dataset.j); e.dataTransfer.effectAllowed = 'copy'; });
+  });
+  document.querySelectorAll('.sbi .x').forEach(b => b.addEventListener('click', () => {
+    if (confirm(`„${b.dataset.del}" aus dem Soundboard löschen?`)) cmd('delete_jingle', b.dataset.del); }));
+}
+
+function setIfIdle(id, v, out) {
+  const el = $(id); if (document.activeElement === el || v == null) return;
+  if (String(el.value) !== String(v)) el.value = v;
+  if (out) $(out).textContent = v + '%';
+}
+
+// ---------- Anzeige ----------
+function render(s) {
+  S = s;
+  $('clock').textContent = s.clock + (s.speed !== 1 ? `  (x${s.speed})` : '');
+  const c = s.current, hero = $('hero');
+  hero.classList.toggle('paused', s.paused);
+  $('badge').style.display = s.paused ? 'block' : 'none';
+  $('btnPause').textContent = s.paused ? '▶ Weiter' : '⏸ Pause';
+  if (c) {
+    const col = COLORS[c.kind];
+    hero.style.borderTopColor = col; $('bar').style.background = col;
+    $('label').textContent = c.label;
+    $('sub').textContent = s.phase === 'wait' ? `Spiel 1 beginnt um ${c.end}`
+      : `Ende um ${c.end}` + (s.next_label ? ` · danach: ${s.next_label}` : ' · letzter Block');
+    $('count').textContent = fmt(c.remaining);
+    $('bar').style.width = c.duration ? (100 * Math.min(1, c.elapsed / c.duration)) + '%' : '0';
+  } else {
+    hero.style.borderTopColor = 'var(--wait)';
+    $('label').textContent = s.phase === 'done' ? 'Turnier beendet 🎉' : 'Bereit';
+    $('sub').textContent = s.phase === 'done' ? '' : '„Jetzt starten" drücken oder unten eine Startzeit eintragen';
+    $('count').textContent = '--:--'; $('bar').style.width = '0';
+  }
+  $('upcoming').textContent = s.upcoming.length ? 'Nächste Ansage: ' +
+      s.upcoming.slice(0,2).map(u => `${u.name} in ${fmt(u.in)}`).join(' · ') : '';
+  $('playing').textContent = s.playing ? `♪ ${pretty(s.playing)}` + (s.queue ? ` (+${s.queue})` : '') : '';
+
+  // Einstellungen
+  const st = s.settings;
+  if (!dirty) { setIfIdle('game_min', st.game_min); setIfIdle('pause_min', st.pause_min);
+                setIfIdle('rounds', st.rounds); setIfIdle('start_time', st.start_time);
+                setIfIdle('lunch_after', st.lunch_after); setIfIdle('lunch_min', st.lunch_min); }
+  $('setupBox').classList.toggle('dirty', dirty);
+  $('btnActivate').disabled = !dirty && !(s.phase === 'idle' && st.start_time);
+  $('btnDiscard').disabled = !dirty;
+  $('draftinfo').textContent = dirty ? 'Geändert, noch nicht aktiv' : '';
+  const arm = s.phase === 'wait' ? ` · <b>⏰ startet automatisch um ${st.start_time}</b>`
+            : s.phase === 'run' ? ' · <b>▶ läuft</b>' : s.phase === 'done' ? ' · beendet'
+            : st.start_time ? ' · Startzeit eingetragen, aber nicht scharf (Aktivieren drücken)' : ' · Start per „Jetzt starten"';
+  $('activeinfo').innerHTML = `Aktiv: Spiel ${fmtMin(st.game_min)} min · Pause ${fmtMin(st.pause_min)} min · `
+    + (st.rounds ? `${st.rounds} Runden` : 'endlos') + (+st.lunch_after ? ` · Mittag ${fmtMin(st.lunch_min)} min nach Spiel ${st.lunch_after}` : '') + (st.start_time ? ` · erstes Spiel ${st.start_time}` : '') + arm;
+  setIfIdle('jingle_volume', st.jingle_volume, 'o_jingle'); setIfIdle('duck_percent', st.duck_percent, 'o_duck');
+  setIfIdle('duck_mode', st.duck_mode);
+  if (s.spotify.found) setIfIdle('music', s.spotify.volume, 'o_music');
+  $('music').disabled = !s.spotify.found;
+  $('spot').innerHTML = s.spotify.found ? `<span class="ok">● Spotify erkannt</span>${s.spotify.ducked ? ' (gerade leiser)' : ''}`
+                                        : `<span class="bad">● Spotify spielt nicht</span>`;
+  $('endinfo').textContent = s.total ? `${(s.total + 1) / 2} Runden · Ende ca. ${s.tournament_end || '–'}` : 'endlos';
+
+  // Plan
+  const pv = dirty && preview;
+  const plan = pv ? preview.plan : s.plan, tEnd = pv ? preview.tournament_end : s.tournament_end;
+  const total = pv ? (+$('rounds').value > 0 ? 2 * +$('rounds').value - 1 : null) : s.total;
+  $('pvbadge').style.display = pv ? 'inline' : 'none';
+  $('planhint').style.display = pv ? 'none' : '';
+  $('plan').parentElement.classList.toggle('preview', !!pv);
+  const pk = JSON.stringify(plan) + pv;
+  if (pk !== planKey) { planKey = pk;
+    $('plan').innerHTML = plan.map(p => `<div class="row ${p.status}" onclick="${pv ? '' : `jump(${p.i}, '${p.label}')`}">
+      <span class="dot" style="background:${COLORS[p.kind]}"></span><span class="t">${p.start}–${p.end}</span>
+      <span>${p.label}</span></div>`).join('') + (total ? '' : '<div class="row" style="cursor:default;color:var(--muted)">… und so weiter</div>'); }
+
+  $('planend').innerHTML = s.phase === 'done' && !pv ? 'Turnier beendet'
+    : total ? `🏁 Turnierende ca. ${tEnd} <span style="color:var(--muted);font-weight:400">(${(total + 1) / 2} Runden)</span>`
+    : '<span style="color:var(--muted);font-weight:400">Für eine Prognose des Turnierendes unter „Ablauf" die Rundenzahl eintragen</span>';
+
+  renderSlots(s.slots);
+  renderBoard(s.jingles);
+  if (s.jingles.join('|') !== builderKey && !$('builder').contains(document.activeElement)) renderParts();
+  const so = '<option value="">nur ins Soundboard</option>' + s.slots.map(x => `<option value="${x.id}">auch als Ansage: ${x.name}</option>`).join('');
+  if ($('jslot').dataset.k !== so && document.activeElement !== $('jslot')) { const v = $('jslot').value; $('jslot').innerHTML = so; $('jslot').value = v; $('jslot').dataset.k = so; }
+  $('log').textContent = s.log.slice().reverse().join('\n');
+}
+
+// ---------- Jingle-Baukasten ----------
+let parts = JSON.parse(localStorage.getItem('jparts') || '[]'), voices = [], lastVoice = null, builderKey = '';
+const saveParts = () => localStorage.setItem('jparts', JSON.stringify(parts));
+fetch('/api/voices').then(r => r.json()).then(v => { voices = v; lastVoice = lastVoice || (v[0] && v[0].id); renderParts();
+  if (!parts.length) { addPart('sound', 'gong.wav'); addPart('text'); } });
+function addPart(type, file) {
+  if (type === 'text') parts.push({type, text:'', voice: lastVoice, speaker:'', speed:1});
+  else if (type === 'sound') parts.push({type, file: file || (S && S.jingles[0]) || ''});
+  else parts.push({type, sec:0.5});
+  saveParts(); renderParts();
+}
+function upd(i, k, v) { parts[i][k] = v; if (k === 'voice') { lastVoice = v; parts[i].speaker = ''; renderParts(); } saveParts(); }
+function mv(i, d) { const j = i + d; if (j < 0 || j >= parts.length) return; [parts[i], parts[j]] = [parts[j], parts[i]]; saveParts(); renderParts(); }
+function rm(i) { parts.splice(i, 1); saveParts(); renderParts(); }
+function renderParts() {
+  const jl = S ? S.jingles : [];
+  builderKey = jl.join('|');
+  $('parts').innerHTML = parts.map((p, i) => {
+    let body = '', ic = '';
+    if (p.type === 'text') {
+      ic = '🗣';
+      const v = voices.find(x => x.id === p.voice) || voices[0] || {speakers:[]};
+      body = `<textarea placeholder="Was soll gesagt werden?" oninput="upd(${i},'text',this.value)">${esc(p.text)}</textarea>
+        <label>Stimme <select onchange="upd(${i},'voice',this.value)">${voices.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+        ${v.speakers && v.speakers.length ? `<label>Stimmung <select onchange="upd(${i},'speaker',this.value)">${v.speakers.map(x => `<option value="${x.id}" ${x.id === (p.speaker || 'neutral') ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>` : ''}
+        <label>Tempo <input type="range" min="0.6" max="1.6" step="0.05" value="${p.speed}" oninput="upd(${i},'speed',+this.value); this.nextElementSibling.textContent=this.value+'×'"><span>${p.speed}×</span></label>`;
+    } else if (p.type === 'sound') {
+      ic = '♪';
+      const opts = jl.includes(p.file) || !p.file ? jl : [p.file, ...jl];
+      body = `<select onchange="upd(${i},'file',this.value)" style="min-width:220px">${opts.map(j => `<option value="${esc(j)}" ${j === p.file ? 'selected' : ''}>${esc(pretty(j))}</option>`).join('')}</select>
+        <button class="small" onclick="cmd('play', parts[${i}].file)">▶</button>`;
+    } else {
+      ic = '⏸';
+      body = `<label>Stille <input type="number" min="0" max="30" step="0.1" value="${p.sec}" style="width:80px" oninput="upd(${i},'sec',+this.value)"> Sekunden</label>`;
+    }
+    return `<div class="part"><div class="ic">${ic}</div><div class="body">${body}</div>
+      <div class="mv"><button class="small" onclick="mv(${i},-1)" title="nach oben">↑</button><button class="small" onclick="mv(${i},1)" title="nach unten">↓</button><button class="small" onclick="rm(${i})" title="entfernen">✕</button></div></div>`;
+  }).join('') || '<div class="drophint">Leer. Bausteine unten hinzufügen.</div>';
+  if (!voices.length) $('parts').insertAdjacentHTML('afterbegin', '<div class="hint" style="color:#f0b429;margin:0 0 8px">Sprachsynthese ist nicht eingerichtet. Im Projektordner <code>./setup.sh</code> ausführen, danach die Seite neu laden.</div>');
+}
+async function composeJ(preview) {
+  const name = $('jname').value.trim();
+  if (!preview && !name) { $('jname').focus(); return toast('Bitte einen Namen eingeben'); }
+  $('builder').classList.add('busy'); $('jstatus').textContent = preview ? 'Erzeuge Vorschau…' : 'Erzeuge Jingle…';
+  try {
+    const r = await fetch('/api/compose', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({parts, name, preview, slot: preview ? '' : $('jslot').value})});
+    const j = await r.json(); if (!r.ok || !j.ok) throw new Error(j.error);
+    $('jstatus').textContent = preview ? `Vorschau läuft (${j.seconds} s)` :
+      `✔ „${j.name}" gespeichert (${j.seconds} s)` + ($('jslot').value ? ' und als Ansage eingesetzt' : '') + '. Liegt jetzt im Soundboard.';
+    poll();
+  } catch (e) { $('jstatus').textContent = '⚠ ' + e.message; }
+  finally { $('builder').classList.remove('busy'); }
+}
+dropZone($('builder'), () => toast('Dateien bitte aufs Soundboard ziehen. Danach von dort in den Baukasten.'), j => addPart('sound', j));
+
+const UI_VERSION = 7;
+function banner(msg) { $('banner').textContent = msg || ''; $('banner').style.display = msg ? 'block' : 'none'; }
+async function poll() {
+  if (quitting) return;
+  let s;
+  try { const r = await fetch('/api/state'); s = await r.json(); if (!r.ok) throw new Error(s.error); }
+  catch (e) { return banner('⚠ Keine Verbindung zum Timer-Programm. Ist das Terminal-Fenster mit start.sh noch offen?'); }
+  if (s.version !== UI_VERSION)
+    return banner('⚠ Hier läuft noch eine ALTE Version des Timer-Programms. Alle Terminal-Fenster mit dem Timer schließen (oder Strg+C) und start.sh neu starten.');
+  try { render(s); banner(''); }
+  catch (e) { console.error(e); banner('⚠ Anzeigefehler: ' + e.message); }
+}
+setInterval(poll, 300); poll();
+
+// Knöpfe nach dem Klick nicht fokussiert lassen, sonst würde die Leertaste den Knopf erneut auslösen
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.blur(); });
+document.addEventListener('keydown', e => {
+  if (['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName) || e.target.isContentEditable) return;  // beim Tippen keine Kürzel
+  if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+  else if (e.key === 'n' || e.key === 'N') nextBlock();
+  else if (e.key === 's' || e.key === 'S') cmd('stop_audio');
+});
+async function wake() { try { await navigator.wakeLock.request('screen'); } catch (e) {} }
+wake(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wake());
+</script>
+</body>
+</html>

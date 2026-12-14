@@ -1,0 +1,13 @@
+# persönliche Daten / Laufzeit
+settings.json
+slots/
+.state.json
+.state-test.json
+.cache/
+turnier.log
+Turnier-Timer.desktop
+__pycache__/
+
+# groß, wird von setup.sh erzeugt bzw. heruntergeladen
+.venv/
+voices/
