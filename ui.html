@@ -100,10 +100,15 @@
   .ok { color:#4cd07d } .bad { color:#ff7a7a }
   .slot .w { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); }
   .slot .w input { width:62px; font-size:16px; font-weight:700; text-align:center; padding:3px; }
+  /* Kacheln dürfen schmal werden, ohne dass Auswahlfelder herausragen (z.B. im Vollbild/F11) */
+  .slot { min-width:0; overflow:hidden; }
+  .slot .w { flex-wrap:wrap; min-width:0; }
+  .slot .w select { flex:1 1 90px; min-width:0; max-width:100%; text-overflow:ellipsis; }
+  .slot .nm { min-width:0; box-sizing:border-box; }
   .banner { display:none; position:sticky; top:0; z-index:8; background:#a33; color:#fff; padding:14px 18px; font-size:18px; font-weight:700; text-align:center; }
   .planend { margin-top:8px; padding:8px; border-top:1px solid var(--line); font-weight:700; }
   .actrow { display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap; }
-  #btnActivate:disabled, #btnDiscard:disabled { opacity:.35; cursor:default; }
+  #btnActivate:disabled, #btnDiscard:disabled, #btnRestart:disabled { opacity:.35; cursor:default; }
   .active { margin-top:10px; font-size:15px; }
   .active b { color:#4cd07d; }
   .dirty .field input { border-color:#f0b429; }
@@ -164,11 +169,13 @@
       <div class="actrow">
         <button class="big go" id="btnActivate" onclick="activate()">✔ Ablauf aktivieren</button>
         <button id="btnDiscard" onclick="discard()">↺ Verwerfen</button>
+        <button id="btnRestart" onclick="restartPlan()" title="Laufendes Turnier stoppen, zurück auf Spiel 1 und (falls eingetragen) automatisch zur Startzeit beginnen">⟲ Neu ab Startzeit</button>
         <span id="draftinfo" class="hint" style="margin:0"></span>
       </div>
       <div class="active" id="activeinfo"></div>
       <div class="hint">Werte eintragen, rechts im Zeitplan die Vorschau prüfen, dann „Ablauf aktivieren".
-        Läuft das Turnier schon, gelten neue Zeiten ab dem nächsten Block. Den laufenden Block änderst du mit ±1 min oder „Restzeit stellen".</div>
+        Läuft das Turnier schon, gelten neue Zeiten ab dem nächsten Block. Den laufenden Block änderst du mit ±1 min oder „Restzeit stellen".
+        Zum Neuanfang (z.B. nach einem Testlauf) „Neu ab Startzeit" drücken: alles zurück auf Spiel 1, Start automatisch zur eingetragenen Uhrzeit.</div>
       </div>
     </div>
 
@@ -294,7 +301,7 @@ function jump(i, label) { if (confirm(`Zu „${label}" springen und sofort start
 // ---------- Einstellungen ----------
 // ---------- Ablauf: Entwurf → Vorschau → aktivieren ----------
 const DKEYS = ['game_min','pause_min','rounds','start_time','lunch_after','lunch_min'];
-let dirty = false, preview = null, pvTimer = 0, quitting = false;
+let dirty = false, preview = null, pvTimer = 0, quitting = false, pvForce = false;
 const draft = () => Object.fromEntries(DKEYS.map(k => [k, $(k).value]));
 const norm = (k, v) => k === 'start_time' ? String(v || '') : String(+String(v).replace(',', '.'));
 function isDirty() { return S && DKEYS.some(k => norm(k, $(k).value) !== norm(k, S.settings[k])); }
@@ -321,6 +328,25 @@ async function activate() {
   dirty = false; preview = null;
   await cmd('activate', d);
   if (startNow) await cmd('start_now');
+}
+// Zurück auf Spiel 1 und neu ab Startzeit (z.B. nach Testlauf): erst Vorschau zeigen, dann bestätigen
+async function restartPlan() {
+  const d = {...draft(), restart: true};
+  let p;
+  try { const r = await fetch('/api/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(d)});
+        p = await r.json(); if (!r.ok) throw new Error(p.error); }
+  catch (e) { return toast(e.message); }
+  preview = p; pvForce = true; render(S);
+  await new Promise(r => setTimeout(r, 120));          // Vorschau erst zeichnen lassen
+  const msg = d.start_time && !p.start_in_past
+    ? `Turnier zurücksetzen und neu planen?\n\nDer laufende Timer stoppt. Spiel 1 startet automatisch um ${d.start_time}`
+      + (p.tournament_end ? `, Turnierende ca. ${p.tournament_end}.` : '.') + '\n\n(Vorschau siehe Zeitplan rechts.)'
+    : 'Turnier auf Spiel 1 zurücksetzen?\n\n' + (d.start_time ? `Die Uhrzeit ${d.start_time} ist schon vorbei. ` : 'Keine Startzeit eingetragen. ')
+      + 'Danach mit „Jetzt starten" beginnen.';
+  const ok = confirm(msg);
+  pvForce = false; preview = null;
+  if (ok) { dirty = false; await cmd('activate', d); }
+  else if (dirty) draftChanged(); else render(S);
 }
 function quit() {
   if (!confirm('Timer wirklich beenden? Ansagen laufen dann nicht mehr.')) return;
@@ -465,6 +491,7 @@ function render(s) {
   $('setupBox').classList.toggle('dirty', dirty);
   $('btnActivate').disabled = !dirty && !(s.phase === 'idle' && st.start_time);
   $('btnDiscard').disabled = !dirty;
+  $('btnRestart').disabled = !(s.phase === 'run' || s.phase === 'done');
   $('draftinfo').textContent = dirty ? 'Geändert, noch nicht aktiv' : '';
   const arm = s.phase === 'wait' ? ` · <b>⏰ startet automatisch um ${st.start_time}</b>`
             : s.phase === 'run' ? ' · <b>▶ läuft</b>' : s.phase === 'done' ? ' · beendet'
@@ -480,7 +507,7 @@ function render(s) {
   $('endinfo').textContent = s.total ? `${(s.total + 1) / 2} Runden · Ende ca. ${s.tournament_end || '–'}` : 'endlos';
 
   // Plan
-  const pv = dirty && preview;
+  const pv = (dirty || pvForce) && preview;
   const plan = pv ? preview.plan : s.plan, tEnd = pv ? preview.tournament_end : s.tournament_end;
   const total = pv ? (+$('rounds').value > 0 ? 2 * +$('rounds').value - 1 : null) : s.total;
   $('pvbadge').style.display = pv ? 'inline' : 'none';
@@ -560,7 +587,7 @@ async function composeJ(preview) {
 }
 dropZone($('builder'), () => toast('Dateien bitte aufs Soundboard ziehen. Danach von dort in den Baukasten.'), j => addPart('sound', j));
 
-const UI_VERSION = 7;
+const UI_VERSION = 8;
 function banner(msg) { $('banner').textContent = msg || ''; $('banner').style.display = msg ? 'block' : 'none'; }
 async function poll() {
   if (quitting) return;

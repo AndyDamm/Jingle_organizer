@@ -44,7 +44,7 @@ AUDIO_EXT = (".mp3", ".wav", ".ogg", ".oga", ".flac", ".opus")
 LATE_TOLERANCE = 15  # reale Sekunden: verpasste Ansagen nur so lange nachholen
 MAX_UPLOAD = 60 * 1024 * 1024
 
-VERSION = 7  # muss zu ui.html passen (erkennt ein noch laufendes altes Programm)
+VERSION = 8  # muss zu ui.html passen (erkennt ein noch laufendes altes Programm)
 
 PHASES = ["Spiel", "Pause", "Mittag", "Ende"]  # Ende = nach dem letzten Spiel (nur mit Rundenzahl)
 DEFAULT_SLOTS = [  # anchor: start = Minuten nach Beginn, end = Minuten vor Ende
@@ -441,7 +441,7 @@ class Engine:
                 st = json.load(f)
         except (OSError, ValueError):
             return False
-        if (st.get("date") != dt.date.today().isoformat() or st.get("version") not in (3, VERSION)
+        if (st.get("date") != dt.date.today().isoformat() or st.get("version") not in (3, 7, VERSION)
                 or st.get("phase") not in ("run", "wait")):
             return False
         for k in self.KEYS:
@@ -550,8 +550,11 @@ class Engine:
             elif c == "settings":
                 self.update_settings(arg)
             elif c == "activate":            # Ablauf übernehmen und ggf. auf Startzeit warten
-                if self.phase == "done":
-                    self.phase, self.idx = "idle", 0
+                if self.phase == "done" or arg.get("restart"):
+                    if self.phase in ("run", "wait"):
+                        log("Zurückgesetzt (neu ab Startzeit)")
+                    self.phase, self.idx, self.paused_at = "idle", 0, None
+                    self.save()
                 self.update_settings(arg)
                 self.arm()
                 log("✔ Ablauf aktiviert")
@@ -700,6 +703,7 @@ class Engine:
             now = self.clock.now()
             ref = self.paused_at if self.paused_at is not None else now
             old, old_wait = self.s, self.wait_until
+            old_run = (self.phase, self.idx, self.paused_at)
             tmp = dict(old)
             for k in ("game_min", "pause_min", "rounds", "start_time", "lunch_after", "lunch_min"):
                 if k in draft:
@@ -713,14 +717,19 @@ class Engine:
                 raise ValueError("Spiel- und Pausendauer müssen größer als 0 sein")
             try:
                 self.s = tmp
+                if draft.get("restart"):     # Vorschau „zurücksetzen und neu ab Startzeit"
+                    self.phase, self.idx, self.paused_at = "idle", 0, None
+                    ref = now
                 if self.phase == "wait" and tmp.get("start_time"):
                     self.wait_until = self.start_pin(now)
                 plan, t_end = self._plan(now, now - ref)
                 pin = self.start_pin(now)
             finally:
                 self.s, self.wait_until = old, old_wait
+                self.phase, self.idx, self.paused_at = old_run
             return {"plan": plan, "tournament_end": fmt_clock(t_end) if t_end else None,
-                    "start_in_past": bool(pin and pin <= now and self.phase in ("idle", "done"))}
+                    "start_in_past": bool(pin and pin <= now
+                                          and (self.phase in ("idle", "done") or draft.get("restart")))}
 
     # --- Zustand für die Oberfläche ----------------------------------------
     def snapshot(self):

@@ -120,6 +120,11 @@ Die Tastenkürzel sind beim Tippen in Textfeldern abgeschaltet.
 eine Vorschau. Erst **„Ablauf aktivieren"** übernimmt die Werte, „Verwerfen" nimmt sie zurück.
 Läuft das Turnier schon, gelten neue Zeiten ab dem nächsten Block.
 
+**„⟲ Neu ab Startzeit"** (z. B. nach einem Testlauf): Der Zeitplan zeigt zuerst als Vorschau, wie es
+neu aussehen würde. Nach der Bestätigung stoppt der laufende Timer, alles geht zurück auf Spiel 1
+und das Turnier startet automatisch zur eingetragenen Uhrzeit. Ist die Uhrzeit schon vorbei, geht es
+nur zurück auf Spiel 1 und du startest mit „Jetzt starten".
+
 ### Zeitplan (rechts)
 
 Alle Blöcke mit Uhrzeiten und das voraussichtliche Turnierende. Ein Klick auf eine Zeile springt
