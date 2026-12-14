@@ -37,9 +37,13 @@ command -v systemd-inhibit >/dev/null && ok "systemd-inhibit (kein Standby)" || 
 if [ "$NOTTS" = 0 ]; then
   echo "== Sprachsynthese (für den Jingle-Baukasten)"
   python3 -m venv --help >/dev/null 2>&1 || { echo "  ✗ python3-venv fehlt  →  sudo apt install python3-venv"; exit 1; }
+  # Ein verschobener Projektordner macht die venv-Hilfsskripte ungültig → dann neu anlegen
+  if [ -x .venv/bin/python ] && ! grep -q "$ROOT/.venv" .venv/pyvenv.cfg 2>/dev/null; then
+    echo "  Projektordner wurde verschoben, Sprachsynthese wird neu eingerichtet"; rm -rf .venv
+  fi
   [ -x .venv/bin/python ] || python3 -m venv .venv
-  .venv/bin/pip install -q --upgrade pip >/dev/null
-  .venv/bin/pip install -q piper-tts soundfile numpy
+  .venv/bin/python -m pip install -q --upgrade pip >/dev/null
+  .venv/bin/python -m pip install -q piper-tts soundfile numpy
   ok "piper-tts, soundfile, numpy installiert"
 
   echo "== Stimmen laden"
