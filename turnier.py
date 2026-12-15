@@ -44,7 +44,7 @@ AUDIO_EXT = (".mp3", ".wav", ".ogg", ".oga", ".flac", ".opus")
 LATE_TOLERANCE = 15  # reale Sekunden: verpasste Ansagen nur so lange nachholen
 MAX_UPLOAD = 60 * 1024 * 1024
 
-VERSION = 8  # muss zu ui.html passen (erkennt ein noch laufendes altes Programm)
+VERSION = 9  # muss zu ui.html passen (erkennt ein noch laufendes altes Programm)
 
 PHASES = ["Spiel", "Pause", "Mittag", "Ende"]  # Ende = nach dem letzten Spiel (nur mit Rundenzahl)
 DEFAULT_SLOTS = [  # anchor: start = Minuten nach Beginn, end = Minuten vor Ende
@@ -74,6 +74,7 @@ def install_default_slot_files(only_missing=True):
         if os.path.isfile(src) and not (only_missing and slot_file(sid)):
             clear_slot(sid)
             shutil.copy(src, os.path.join(SLOT_DIR, sid + ".wav"))
+            set_slot_source(sid, fn)
 # alte Dateinamen aus Version 2 → neue Slot-Namen
 SLOT_RENAMES = {"noch_5_min": "vorwarnung_1", "noch_1_min": "vorwarnung_2", "pause_ende_1min": "pause_vorwarnung"}
 
@@ -137,10 +138,59 @@ def slot_file(slot):
     return max(hits, key=lambda f: os.path.getmtime(os.path.join(SLOT_DIR, f)))
 
 
+SLOT_NAMES = os.path.join(SLOT_DIR, ".namen.json")  # Kachel-ID → Name der Originaldatei
+
+
+def slot_sources():
+    try:
+        with open(SLOT_NAMES, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def set_slot_source(slot, name):
+    d = slot_sources()
+    if name:
+        d[slot] = name
+    else:
+        d.pop(slot, None)
+    os.makedirs(SLOT_DIR, exist_ok=True)
+    with open(SLOT_NAMES + ".part", "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(SLOT_NAMES + ".part", SLOT_NAMES)
+
+
+def backfill_slot_sources():
+    """Ältere Kacheln kennen ihren Originalnamen nicht: per Dateiinhalt im Soundboard suchen."""
+    import hashlib
+    known = slot_sources()
+    todo = {}
+    for f in os.listdir(SLOT_DIR) if os.path.isdir(SLOT_DIR) else []:
+        sid = os.path.splitext(f)[0]
+        if f.lower().endswith(AUDIO_EXT) and sid not in known:
+            todo[sid] = f
+    if not todo:
+        return
+
+    def digest(path):
+        with open(path, "rb") as fh:
+            return hashlib.sha1(fh.read()).hexdigest()
+    board = {}
+    for j in os.listdir(JINGLE_DIR):
+        if j.lower().endswith(AUDIO_EXT):
+            board.setdefault(digest(os.path.join(JINGLE_DIR, j)), j)
+    for sid, f in todo.items():
+        hit = board.get(digest(os.path.join(SLOT_DIR, f)))
+        if hit:
+            set_slot_source(sid, hit)
+
+
 def clear_slot(slot):
     for f in os.listdir(SLOT_DIR):
         if os.path.splitext(f)[0] == slot:
             os.remove(os.path.join(SLOT_DIR, f))
+    set_slot_source(slot, None)
 
 
 # =============================== Uhr =======================================
@@ -576,6 +626,7 @@ class Engine:
                     raise ValueError(f"Nicht im Soundboard: {name}")
                 clear_slot(slot)
                 shutil.copy(src, os.path.join(SLOT_DIR, slot + os.path.splitext(name)[1].lower()))
+                set_slot_source(slot, name)
                 log(f"{sl['name']} ← {name}")
             elif c == "slot_clear":
                 sl = self.slot(arg)
@@ -756,6 +807,7 @@ class Engine:
             sp_idx, sp_vol = Spotify.cached()
             tok = self.player.token
             music = tok["restore"] if tok and tok.get("mode") == "duck" else sp_vol
+            src = slot_sources()
             return {
                 "clock": dt.datetime.fromtimestamp(now).strftime("%H:%M:%S"),
                 "phase": self.phase, "paused": self.paused_at is not None, "idx": self.idx,
@@ -766,7 +818,8 @@ class Engine:
                 "playing": self.player.current, "queue": self.player.q.qsize(),
                 "jingles": sorted((f for f in os.listdir(JINGLE_DIR) if f.lower().endswith(AUDIO_EXT)),
                                   key=str.lower),
-                "slots": [{**x, "file": slot_file(x["id"])} for x in sorted(self.slots(), key=slot_sort_key)],
+                "slots": [{**x, "file": slot_file(x["id"]), "source": src.get(x["id"])}
+                          for x in sorted(self.slots(), key=slot_sort_key)],
                 "version": VERSION,
                 "settings": self.s,
                 "spotify": {"found": sp_idx is not None, "volume": music, "ducked": bool(tok)},
@@ -914,6 +967,8 @@ class Handler(BaseHTTPRequestHandler):
         with open(dest + ".part", "wb") as f:
             f.write(data)
         os.replace(dest + ".part", dest)
+        if slot:
+            set_slot_source(slot, name)
         log(f"Hochgeladen: {name} → {'Slot ' + slot if slot else 'Soundboard'}")
 
 
@@ -962,6 +1017,7 @@ def main():
     migrate_slots()
     if first_run:
         install_default_slot_files()
+    backfill_slot_sources()
     test = a.speed != 1 or bool(a.sim_start)
     if test:
         STATE = os.path.join(ROOT, ".state-test.json")

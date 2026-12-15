@@ -412,7 +412,7 @@ function renderSlots(slots) {
                                   <option value="end" ${x.anchor === 'end' ? 'selected' : ''}>vor Ende</option></select>`}
         </div>
         <div class="w">Phase <select data-k="phase">${['Spiel','Pause','Mittag','Ende'].map(p => `<option value="${p}" ${p === ph ? 'selected' : ''}>${PHASE_NAMES[p]}</option>`).join('')}</select></div>
-        <div class="f ${x.file ? '' : 'empty'}">${x.file ? '♪ ' + esc(x.file) : 'noch keine Datei: hierher ziehen'}</div>
+        <div class="f ${x.file ? '' : 'empty'}">${x.file ? '♪ ' + esc(x.source || 'eigene Datei (Name unbekannt)') : 'noch keine Datei: hierher ziehen'}</div>
         <div class="b">
           ${x.file ? `<button class="small" data-act="play" title="Anhören">▶</button><button class="small" data-act="clear" title="Datei entfernen (Kachel bleibt)">✕</button>` : ''}
           <button class="small" data-act="file" title="Datei auswählen">📁</button>
@@ -587,7 +587,7 @@ async function composeJ(preview) {
 }
 dropZone($('builder'), () => toast('Dateien bitte aufs Soundboard ziehen. Danach von dort in den Baukasten.'), j => addPart('sound', j));
 
-const UI_VERSION = 8;
+const UI_VERSION = 9;
 function banner(msg) { $('banner').textContent = msg || ''; $('banner').style.display = msg ? 'block' : 'none'; }
 async function poll() {
   if (quitting) return;
