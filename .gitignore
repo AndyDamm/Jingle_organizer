@@ -11,3 +11,6 @@ __pycache__/
 # groß, wird von setup.sh erzeugt bzw. heruntergeladen
 .venv/
 voices/
+
+# eigene Musik (urheberrechtlich geschützt, nicht veröffentlichen)
+Mp3s/

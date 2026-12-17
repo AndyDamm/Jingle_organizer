@@ -41,10 +41,11 @@ SPEAKER_NAMES = {"amused": "belustigt", "angry": "wütend", "disgusted": "angewi
                  "neutral": "neutral", "sleepy": "verschlafen", "surprised": "überrascht", "whisper": "flüsternd"}
 STATE = os.path.join(ROOT, ".state.json")
 AUDIO_EXT = (".mp3", ".wav", ".ogg", ".oga", ".flac", ".opus")
+MIN_JINGLE_VOLUME, MAX_JINGLE_VOLUME = 75, 150  # % – Jingles sind praktisch nie leiser als die Musik
 LATE_TOLERANCE = 15  # reale Sekunden: verpasste Ansagen nur so lange nachholen
 MAX_UPLOAD = 60 * 1024 * 1024
 
-VERSION = 9  # muss zu ui.html passen (erkennt ein noch laufendes altes Programm)
+VERSION = 10 # muss zu ui.html passen (erkennt ein noch laufendes altes Programm)
 
 PHASES = ["Spiel", "Pause", "Mittag", "Ende"]  # Ende = nach dem letzten Spiel (nur mit Rundenzahl)
 DEFAULT_SLOTS = [  # anchor: start = Minuten nach Beginn, end = Minuten vor Ende
@@ -491,7 +492,7 @@ class Engine:
                 st = json.load(f)
         except (OSError, ValueError):
             return False
-        if (st.get("date") != dt.date.today().isoformat() or st.get("version") not in (3, 7, VERSION)
+        if (st.get("date") != dt.date.today().isoformat() or st.get("version") not in (3, 7, 9, VERSION)
                 or st.get("phase") not in ("run", "wait")):
             return False
         for k in self.KEYS:
@@ -698,7 +699,9 @@ class Engine:
                 if v < 0.1:
                     raise ValueError("Spiel-, Pausen- und Mittagsdauer müssen größer als 0 sein")
             elif k in ("rounds", "jingle_volume", "duck_percent", "fade_ms", "lunch_after"):
-                v = max(0, int(float(v)))
+                v = max(0, int(round(float(v))))
+                if k == "jingle_volume":
+                    v = max(MIN_JINGLE_VOLUME, min(v, MAX_JINGLE_VOLUME))
             elif k == "start_time":
                 v = (v or "").strip()
                 if v:
@@ -991,6 +994,7 @@ def load_settings():
     s.update({k: v for k, v in old.items() if k in DEFAULTS})
     if int(old.get("schema", 0)) < 7 and not any(x["phase"] == "Ende" for x in s["slots"]):
         s["slots"].append(dict(DEFAULT_SLOTS[-1]))  # neue Phase „Ende“ einmalig ergänzen
+    s["jingle_volume"] = max(MIN_JINGLE_VOLUME, min(MAX_JINGLE_VOLUME, int(round(float(s.get("jingle_volume") or 0)))))
     s["schema"] = SCHEMA
     return s
 

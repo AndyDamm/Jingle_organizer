@@ -89,7 +89,7 @@ Spotify bekommt seine normale Lautstärke zurück. Läuft das Turnier noch, frag
 ### Countdown (oben)
 
 Großer Countdown des laufenden Blocks. Die Farbe zeigt die Phase: **grün** = Spiel,
-**orange** = Pause, **blau** = Mittagspause, **lila** = Ende. Darunter stehen die nächsten Ansagen
+**orange** = Pause, **blau** = Mittagspause, **lila** = Ende, **grau** = Warten auf die Startzeit. Darunter stehen die nächsten Ansagen
 mit Restzeit. Während die Uhr angehalten ist, blinkt der Countdown gelb.
 
 ### Steuerknöpfe
@@ -103,7 +103,8 @@ mit Restzeit. Während die Uhr angehalten ist, blinkt der Countdown gelb.
 | ⏭ Nächster Block | N | laufenden Block beenden und den nächsten sofort starten |
 | 🔇 Jingle stopp | S | laufenden Sound abbrechen |
 
-Die Tastenkürzel sind beim Tippen in Textfeldern abgeschaltet.
+Die Tastenkürzel sind abgeschaltet, solange der Cursor in einem Eingabe- oder Auswahlfeld steht
+(z. B. beim Tippen eines Kachelnamens oder im Baukasten).
 
 ### Ablauf
 
@@ -118,9 +119,11 @@ Die Tastenkürzel sind beim Tippen in Textfeldern abgeschaltet.
 
 Änderungen sind zuerst nur ein **Entwurf**: Die Felder werden gelb umrandet und der Zeitplan zeigt
 eine Vorschau. Erst **„Ablauf aktivieren"** übernimmt die Werte, „Verwerfen" nimmt sie zurück.
-Läuft das Turnier schon, gelten neue Zeiten ab dem nächsten Block.
+Läuft das Turnier schon, fragt „Ablauf aktivieren“ zuerst, ob der Timer zurückgesetzt werden soll
+(zurück auf Spiel 1, Start zur eingetragenen Uhrzeit). Wer nicht zurücksetzt, bekommt die neuen Zeiten
+ab dem nächsten Block. Eine geänderte oder gelöschte Startzeit setzt einen laufenden Timer immer zurück.
 
-**„⟲ Neu ab Startzeit"** (z. B. nach einem Testlauf): Der Zeitplan zeigt zuerst als Vorschau, wie es
+**„⟲ Neu ab Startzeit"** (z. B. nach einem Testlauf, nur bei laufendem oder beendetem Turnier): Der Zeitplan zeigt zuerst als Vorschau, wie es
 neu aussehen würde. Nach der Bestätigung stoppt der laufende Timer, alles geht zurück auf Spiel 1
 und das Turnier startet automatisch zur eingetragenen Uhrzeit. Ist die Uhrzeit schon vorbei, geht es
 nur zurück auf Spiel 1 und du startest mit „Jetzt starten".
@@ -155,6 +158,9 @@ Pro Kachel einstellbar:
 - **Zeitpunkt**: X Minuten *nach Beginn* oder *vor Ende* des Blocks (0 = genau bei Beginn/Ende,
   0,5 = 30 Sekunden). Beim Ende-Block: Minuten nach Turnierende.
 - **Phase**: in welchem Block die Ansage kommt
+
+Unter dem Namen steht, welche Datei die Kachel abspielt (der Name aus dem Soundboard bzw. der
+hochgeladenen Datei).
 
 Knöpfe: ▶ anhören · ✕ Datei entfernen (Kachel bleibt, es läuft dort aber nichts) · 📁 Datei
 auswählen · 🗑 Kachel löschen. **„＋ Ansage"** legt eine neue Kachel in der jeweiligen Phase an.
@@ -219,9 +225,12 @@ Liste `JINGLES` darin bearbeiten und `.venv/bin/python tools/make_jingles.py` au
 
 | Regler | Wirkung |
 |---|---|
-| 🔊 Jingles | Lautstärke aller Ansagen und Soundboard-Sounds (0–300 %). Wirkt auch auf einen Jingle, der gerade läuft |
+| 🔊 Jingles | Lautstärke aller Ansagen und Soundboard-Sounds (75–150 %). Wirkt auch auf einen Jingle, der gerade läuft |
 | 🎵 Musik normal | Spotify-Lautstärke |
 | 🎵 Musik während Jingle | so laut bleibt Spotify während einer Ansage (z. B. 15 %) |
+
+Grob mit dem Schieberegler, fein mit dem Wert rechts daneben: Zahl eintippen und Enter, oder −/+ für
+1-%-Schritte (gedrückt halten läuft weiter).
 
 Modus: **Musik leiser drehen** (Standard), **Musik pausieren** oder **Musik nicht anfassen**.
 „▶ Probe" spielt einen Gong zum Einpegeln. Am besten vorher mit der echten Anlage einstellen.
